@@ -1,12 +1,15 @@
 import sqlite3
 from pathlib import Path
 
+# От файла app/db.py поднимаемся в корень проекта, где лежит база.
 DB_PATH = Path(__file__).resolve().parent.parent / "trips.db"
+
 
 def init_db() -> None:
     connection = sqlite3.connect(DB_PATH)
 
     try:
+        # При первом запуске создаём таблицу. При повторном сохраняем существующую.
         connection.execute('''
             CREATE TABLE IF NOT EXISTS trips (
                 id INTEGER PRIMARY KEY,
@@ -18,18 +21,18 @@ def init_db() -> None:
                 temperature_max_c REAL NOT NULL,
                 wind_speed_max_kmh REAL NOT NULL,
                 clothing_advice TEXT NOT NULL
-                )
+            )
         ''')
         connection.commit()
     finally:
         connection.close()
 
 
-
 def insert_trip(trip: dict) -> int:
     connection = sqlite3.connect(DB_PATH)
 
     try:
+        # Передаём данные отдельно от SQL. :destination берёт значение из trip.
         cursor = connection.execute(
             """
             INSERT INTO trips (
@@ -43,27 +46,35 @@ def insert_trip(trip: dict) -> int:
             """,
             trip,
         )
+
+        # Сохраняем запись и возвращаем ID новой поездки.
         connection.commit()
         return cursor.lastrowid
     finally:
         connection.close()
 
+
 def list_trips() -> list[dict]:
     connection = sqlite3.connect(DB_PATH)
 
     try:
+        # SQLite возвращает строки с именами столбцов. Большие ID идут первыми.
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
             "SELECT * FROM trips ORDER BY id DESC"
         ).fetchall()
+
+        # Превращаем строки базы в словари для JSON-ответа.
         return [dict(row) for row in rows]
     finally:
         connection.close()
+
 
 def delete_trip(trip_id: int) -> bool:
     connection = sqlite3.connect(DB_PATH)
 
     try:
+        # Удаление и перенумерация выполняются в одной транзакции.
         connection.execute("BEGIN IMMEDIATE")
 
         cursor = connection.execute(
@@ -71,10 +82,12 @@ def delete_trip(trip_id: int) -> bool:
             (trip_id,),
         )
 
+        # Если ни одна строка не удалена, сообщаем роутеру, что поездки нет.
         if cursor.rowcount == 0:
             connection.rollback()
             return False
 
+        # Читаем оставшиеся ID по порядку и нумеруем их заново с единицы.
         remaining_trips = connection.execute(
             "SELECT id FROM trips ORDER BY id"
         ).fetchall()
@@ -89,6 +102,7 @@ def delete_trip(trip_id: int) -> bool:
         connection.commit()
         return True
     except sqlite3.Error:
+        # При ошибке отменяем изменения и передаём исключение дальше.
         connection.rollback()
         raise
     finally:
