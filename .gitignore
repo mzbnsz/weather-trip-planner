@@ -1,0 +1,13 @@
+
+venv/
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.DS_Store
+.env
+trips.db
+trips.db-*
+trips_backup.db
+trips_test.db
+trips.json

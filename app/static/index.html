@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Weather &amp; Trip Planner</title>
+    <style>
+        body {
+            margin: 0;
+            background: #eef4f6;
+            color: #172b34;
+            font: 16px/1.5 system-ui, sans-serif;
+        }
+
+        main {
+            max-width: 560px;
+            margin: 40px auto;
+            padding: 24px;
+        }
+
+        form, #weather-result, .trip-card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+        }
+
+        label, input, textarea {
+            display: block;
+        }
+
+        input, textarea {
+            box-sizing: border-box;
+            width: 100%;
+            margin: 8px 0 16px;
+            padding: 10px;
+            border: 1px solid #80939d;
+            border-radius: 8px;
+            font: inherit;
+        }
+
+        textarea {
+            resize: vertical;
+        }
+
+        button {
+            padding: 10px 16px;
+            border: 0;
+            border-radius: 8px;
+            background: #125467;
+            color: white;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.65;
+            cursor: wait;
+        }
+
+        .delete-button {
+            margin-top: 12px;
+            background: #a12b34;
+        }
+
+        .history-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 16px;
+            margin-top: 20px;
+        }
+
+        a {
+            color: #125467;
+        }
+
+        #weather-result, .trip-card p {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        #trip-status:empty {
+            margin: 0;
+        }
+
+        #trip-list {
+            list-style: none;
+            padding: 0;
+        }
+
+        .trip-card {
+            margin-bottom: 12px;
+        }
+
+        .trip-card p {
+            margin: 8px 0 0;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Weather &amp; Trip Planner</h1>
+
+        <form id="weather-form">
+            <label for="weather-city">Город</label>
+            <input id="weather-city" name="city"
+                   placeholder="Например, Ворух" required>
+            <button type="submit">Узнать погоду</button>
+        </form>
+
+        <p id="weather-result" role="status" hidden></p>
+
+        <h2>Добавить поездку</h2>
+        <form id="trip-form">
+            <label for="trip-city">Город назначения</label>
+            <input id="trip-city" name="city"
+                   placeholder="Например, Стамбул" required>
+
+            <label for="trip-date">Дата поездки (необязательно)</label>
+            <input id="trip-date" name="trip_date" type="date">
+
+            <label for="trip-note">Заметка (необязательно)</label>
+            <textarea id="trip-note" name="note" rows="3"
+                      placeholder="Например, выехать утром"></textarea>
+
+            <button type="submit">Сохранить поездку</button>
+            <p id="trip-status" role="status"></p>
+        </form>
+
+        <div class="history-actions">
+            <button id="history-button" type="button"
+                    aria-controls="trip-history" aria-expanded="false">
+                История поездок
+            </button>
+            <a href="/trips/export">Скачать JSON</a>
+        </div>
+
+        <section id="trip-history" hidden>
+            <h2>Сохранённые поездки</h2>
+            <p id="history-status" role="status"></p>
+            <ul id="trip-list"></ul>
+        </section>
+    </main>
+
+    <script>
+        const weatherForm = document.querySelector("#weather-form");
+        const weatherResult = document.querySelector("#weather-result");
+        const weatherButton = weatherForm.querySelector("button");
+
+        const tripForm = document.querySelector("#trip-form");
+        const saveButton = tripForm.querySelector("button");
+        const tripStatus = document.querySelector("#trip-status");
+
+        const historyButton = document.querySelector("#history-button");
+        const tripHistory = document.querySelector("#trip-history");
+        const historyStatus = document.querySelector("#history-status");
+        const tripList = document.querySelector("#trip-list");
+
+        async function requestJson(url, options) {
+            const response = await fetch(url, options);
+            const data = await response.json().catch(() => null);
+
+            if (!response.ok) {
+                const message = typeof data?.detail === "string"
+                    ? data.detail
+                    : `Не удалось выполнить запрос (код ${response.status}).`;
+                throw new Error(message);
+            }
+
+            if (data === null) {
+                throw new Error("Сервер вернул некорректный ответ.");
+            }
+
+            return data;
+        }
+
+        function formatForecast(weather) {
+            return [
+                `Максимальная температура: ${weather.temperature_max_c} °C`,
+                `Ветер до ${weather.wind_speed_max_kmh} км/ч`,
+                weather.clothing_advice,
+            ].join("\n");
+        }
+
+        weatherForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const city = weatherForm.elements.city.value.trim();
+            const params = new URLSearchParams({ city });
+
+            weatherResult.hidden = false;
+            weatherResult.textContent = "Загружаем прогноз…";
+            weatherButton.disabled = true;
+
+            try {
+                const weather = await requestJson(`/weather?${params}`);
+                weatherResult.textContent =
+                    `${weather.city} · ${weather.date}\n${formatForecast(weather)}`;
+            } catch (error) {
+                weatherResult.textContent = error.message;
+            } finally {
+                weatherButton.disabled = false;
+            }
+        });
+
+        function createTripCard(trip) {
+            const card = document.createElement("li");
+            card.className = "trip-card";
+
+            const title = document.createElement("strong");
+            title.textContent = `${trip.destination} · ${trip.trip_date}`;
+
+            const forecast = document.createElement("p");
+            forecast.textContent = formatForecast(trip);
+
+            const note = document.createElement("p");
+            note.textContent = trip.note ? `Заметка: ${trip.note}` : "Без заметки";
+
+            const deleteButton = document.createElement("button");
+            deleteButton.type = "button";
+            deleteButton.className = "delete-button";
+            deleteButton.textContent = "Удалить";
+            deleteButton.setAttribute(
+                "aria-label",
+                `Удалить поездку №${trip.id} в ${trip.destination}`,
+            );
+
+            deleteButton.addEventListener("click", async () => {
+                const confirmed = window.confirm(
+                    `Удалить поездку №${trip.id} в ${trip.destination}?`,
+                );
+
+                if (!confirmed) {
+                    return;
+                }
+
+                deleteButton.disabled = true;
+
+                try {
+                    await requestJson(`/trips/${trip.id}`, { method: "DELETE" });
+                    await loadTripHistory();
+                } catch (error) {
+                    historyStatus.textContent = error.message;
+                } finally {
+                    deleteButton.disabled = false;
+                }
+            });
+
+            card.append(title, forecast, note, deleteButton);
+            return card;
+        }
+
+        async function loadTripHistory() {
+            historyStatus.textContent = "Загружаем поездки…";
+
+            try {
+                const trips = await requestJson("/trips");
+                tripList.replaceChildren(...trips.map(createTripCard));
+                historyStatus.textContent = trips.length ? "" : "Поездок пока нет.";
+            } catch (error) {
+                historyStatus.textContent = error.message;
+            }
+        }
+
+        historyButton.addEventListener("click", async () => {
+            const isOpening = tripHistory.hidden;
+
+            tripHistory.hidden = !isOpening;
+            historyButton.setAttribute("aria-expanded", String(isOpening));
+            historyButton.textContent = isOpening
+                ? "Скрыть историю"
+                : "История поездок";
+
+            if (isOpening) {
+                await loadTripHistory();
+            }
+        });
+
+        tripForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const fields = new FormData(tripForm);
+            const trip = {
+                city: fields.get("city").trim(),
+                trip_date: fields.get("trip_date") || null,
+                note: fields.get("note").trim(),
+            };
+
+            saveButton.disabled = true;
+            tripStatus.textContent = "Сохраняем поездку…";
+
+            try {
+                const savedTrip = await requestJson("/trips", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(trip),
+                });
+
+                tripStatus.textContent =
+                    `Поездка №${savedTrip.id} сохранена — ${savedTrip.destination}, ${savedTrip.trip_date}.`;
+                tripForm.reset();
+
+                if (!tripHistory.hidden) {
+                    await loadTripHistory();
+                }
+            } catch (error) {
+                tripStatus.textContent = error.message;
+            } finally {
+                saveButton.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
